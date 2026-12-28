@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bancada do Mateus — Reparo de Fonte de TV</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{font-family:system-ui,sans-serif;background:#0b1220;color:#e5e7eb;margin:0;overflow:hidden}
+#game{height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:4px;padding:6px;max-width:1100px;margin:auto}
+.hud{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.hud h1{font-size:15px;margin:0 8px 0 0}
+.pill{background:#1f2937;border:1px solid #374151;border-radius:999px;padding:3px 8px;font-size:11px}.pill b{color:#facc15}
+/* multímetro no topo, visor no meio, pontas dos lados */
+.meterbar{display:grid;grid-template-columns:68px 1fr 68px;gap:8px;align-items:stretch}
+.probe{border:0;border-radius:14px;cursor:pointer;color:#fff;font-weight:800;font-size:14px;padding:6px 2px;line-height:1.25}
+.probe .tip{display:block;font-size:30px}.probe.red{background:linear-gradient(#dc2626,#7f1d1d)}
+.probe.black{background:linear-gradient(#4b5563,#030712)}
+.probe.armed{outline:4px solid #facc15;animation:pulse .7s infinite alternate}
+.probe.placed{opacity:.55}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.05)}}
+.meter{background:#020617;border:3px solid #facc15;border-radius:16px;padding:6px 10px;text-align:center}
+.display{background:#a3b18a;color:#111827;font-family:ui-monospace,monospace;font-size:clamp(20px,5vw,34px);font-weight:800;border-radius:8px;padding:3px;min-height:42px}
+.display small{display:block;font-size:11px;font-weight:700}
+.modes{display:flex;gap:6px;justify-content:center;margin-top:6px}
+.modes button,.bar button{background:#374151;color:#fff;border:0;padding:8px 10px;border-radius:10px;cursor:pointer;font-weight:700;font-size:13px}
+.modes button.on{background:#7c3aed;outline:2px solid #c4b5fd}
+#contLed{display:inline-block;width:14px;height:14px;border-radius:50%;background:#374151;border:2px solid #6b7280;vertical-align:middle;margin-left:8px}
+#contLed.on{background:#22c55e;border-color:#bbf7d0;box-shadow:0 0 12px #22c55e}
+@media (orientation:landscape) and (min-width:700px){
+ #game{grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto minmax(0,1fr) auto;max-width:none}
+ .hud{grid-column:1/-1}
+ .boardwrap{grid-column:1;grid-row:2/4}
+ .meterbar{grid-column:2;grid-row:2;grid-template-columns:64px 1fr 64px;align-content:start}
+ .bar{grid-column:2;grid-row:3}
+}
+.boardwrap{background:#052e16;border:3px solid #166534;border-radius:16px;padding:4px;min-height:0;overflow:hidden;position:relative}
+svg#board{width:100%;height:100%;display:block;border-radius:12px;background:radial-gradient(circle at 30% 20%,var(--pcb1,#166534),var(--pcb2,#14532d) 55%,var(--pcb3,#052e16));touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}svg#board.dragging{cursor:grabbing}
+.comp{cursor:pointer;transition:opacity .5s}.comp:hover{filter:brightness(1.25)}
+.comp.sel .halo{stroke:#38bdf8;stroke-width:4;fill:rgba(56,189,248,.14)}.halo{fill:transparent;stroke:transparent}
+.comp.removing{opacity:.15}.comp.newpart{animation:drop .7s ease}
+@keyframes drop{0%{opacity:.2}100%{opacity:1}}
+.pad{cursor:pointer}.pad .touch{fill:transparent;stroke:none}.pad .lead{stroke:#9aa4b2;stroke-width:3.5;stroke-linecap:round}.pad .ring{fill:#cfd8dc}.pad .core{fill:#ffd54f}.pad:hover .core{fill:#fff}
+.pad text{font-size:24px;fill:#fef9c3;font-weight:700;pointer-events:none}
+.silk{font-size:14px;fill:#dcfce7;font-weight:700}.small{font-size:11px;fill:#bbf7d0}
+.trace{stroke:#4ade80;stroke-width:7;fill:none;stroke-linecap:round;opacity:.75}
+.trace2{stroke:#facc15;stroke-width:4;fill:none;stroke-linecap:round;opacity:.8}
+.bar{display:flex;flex-direction:column;gap:6px}
+#msg{background:#1f2937;border-left:5px solid #facc15;border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.3;min-height:40px;width:100%}
+.bar .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
+#probes,#tracesLayer,#labelsLayer{pointer-events:none}
+#returnWin{position:fixed;left:12px;bottom:150px;z-index:15;max-width:min(320px,86vw);background:#052e16;border:2px solid #22c55e;border-radius:14px;padding:14px;color:#dcfce7;box-shadow:0 10px 30px rgba(0,0,0,.5);transform:translateX(-115%);transition:transform .55s ease}
+#returnWin.show{transform:translateX(0)}
+#returnWin .retBtns{display:flex;gap:8px;margin-top:10px}
+#returnWin button{border:0;border-radius:10px;padding:10px 16px;font-weight:800;cursor:pointer;font-size:15px}
+#returnOk{background:#22c55e;color:#052e16;flex:1}
+#returnX{background:#374151;color:#fff}
+#returnTab{position:fixed;left:0;bottom:180px;z-index:15;background:#16a34a;color:#fff;border:0;border-radius:0 12px 12px 0;padding:12px 14px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+[hidden]{display:none!important}
+.bar button.warn{background:#b45309}.bar button.good{background:#16a34a}.bar button:disabled{opacity:.4}
+/* abertura retrô */
+#intro{position:fixed;inset:0;background:#87ceeb;z-index:10;overflow:hidden;font-family:"Courier New",monospace}
+#scene{position:absolute;inset:0;transition:transform 2.2s ease-in-out}
+#scene.down{transform:translateY(-52%)}
+.shop{position:absolute;left:0;right:0;top:0;height:62%;background:linear-gradient(#fde68a 0 18%,#fef3c7 18% 62%,#d6c7a8 62%)}
+.sign{position:absolute;z-index:1;top:4%;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fde68a;padding:10px 22px;border:4px solid #451a03;font-weight:900;font-size:clamp(14px,4vmin,30px);letter-spacing:2px;white-space:nowrap}
+/* camadas: técnico (1) atrás do balcão (2); TV sobre o balcão (3); cliente (4) NA FRENTE, no piso da loja */
+.counter{position:absolute;z-index:2;left:8%;right:8%;top:44%;height:13.5%;background:repeating-linear-gradient(90deg,#92400e 0 46px,#78350f 46px 92px);border-top:10px solid #b45309;box-shadow:0 10px 0 rgba(0,0,0,.18)}
+.person{position:absolute;line-height:1;filter:drop-shadow(4px 4px 0 rgba(0,0,0,.25))}
+#tech{z-index:1;right:16%;top:31.5%;font-size:clamp(56px,14vmin,120px)}
+#client{z-index:4;left:-22%;bottom:28%;font-size:clamp(140px,40vmin,340px);transition:left 2.4s steps(24);transform:scaleX(-1)}
+#client.in{left:16%}#client.out{left:-22%;transform:scaleX(1)}
+#tvset{position:absolute;z-index:3;left:44%;top:33%;font-size:clamp(42px,11vmin,96px);opacity:0;transition:opacity .4s}
+#bubble{position:absolute;z-index:5;left:16%;top:16%;max-width:62%;background:#fff;color:#111;border:4px solid #111;border-radius:14px;padding:10px 14px;font-weight:800;font-size:clamp(13px,3.4vmin,21px);opacity:0;transition:opacity .3s}
+.bench{position:absolute;left:0;right:0;top:62%;height:90%;background:linear-gradient(#57534e,#292524)}
+.bench .boardfake{position:absolute;left:50%;top:16%;transform:translateX(-50%);width:min(88%,760px);height:52%;background:#14532d;border:6px solid #166534;border-radius:14px;color:#dcfce7;display:flex;align-items:center;justify-content:center;font-size:clamp(16px,4vmin,30px);font-weight:900;text-align:center}
+#skip{position:absolute;right:14px;bottom:14px;z-index:2;background:#111827;color:#fff;border:3px solid #fff;padding:10px 16px;border-radius:10px;font-weight:800;cursor:pointer}
+#intro.hide{opacity:0;pointer-events:none;transition:opacity .6s}
+
+/* PAISAGEM: cena recepcao/devolucao escala pela ALTURA da tela (vh), tudo visivel sem corte.
+   Loja ocupa a tela toda; bancada fica abaixo e a camera desce/sobe uma tela inteira. */
+@media (orientation:landscape){
+ .shop{height:100%}
+ .bench{top:100%;height:100%}
+ #scene.down{transform:translateY(-100%)}
+ .sign{top:3%;font-size:min(4.5vh,26px);padding:1.2vh 18px;border-width:3px}
+ .counter{left:6%;right:6%;top:58%;height:16%}
+ #tech{right:20%;top:38%;font-size:20vh}
+ #client{left:-32%;bottom:6%;font-size:44vh}
+ #client.in{left:12%}
+ #client.out{left:-32%}
+ #tvset{left:44%;top:42%;font-size:16vh}
+ #bubble{left:8%;top:16%;max-width:48%;font-size:clamp(13px,3.6vh,20px);padding:1.4vh 14px;border-width:3px}
+ .bench .boardfake{top:18%;height:50%;font-size:min(5vh,28px)}
+ #skip{bottom:10px;right:10px;padding:8px 14px}
+ #menu{gap:8px!important}
+ #menu h1{font-size:22px;margin:0}
+ #menu p{margin:0}
+ #menu input{padding:9px!important;font-size:16px!important}
+ #menu button{padding:10px 36px!important;font-size:19px!important}
+}
+</style></head><body>
+
+<div id="menu" style="position:fixed;inset:0;z-index:20;background:#111827;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-family:system-ui"><h1 style="text-align:center;padding:0 16px">🔧 Simulador de Loja Eletrônica</h1><p>Qual é o seu nome?</p><input id="pname" placeholder="Seu nome" style="padding:14px;font-size:18px;border-radius:10px;border:0;text-align:center"><div><label><input type="radio" name="gender" value="m" checked> 👨 Homem</label> <label><input type="radio" name="gender" value="f"> 👩 Mulher</label></div><button onclick="startGame()" style="background:#22c55e;color:#fff;border:0;padding:16px 42px;font-size:22px;border-radius:14px;font-weight:900">▶ PLAY</button></div>
+<script>function startGame(){window.started=true;var n=document.getElementById('pname').value.trim();window.playerName=n;var g=document.querySelector('input[name=gender]:checked');var fem=g&&g.value=='f';window.playerFem=fem;var tech=document.getElementById('tech');if(tech)tech.textContent=fem?'👩‍🔧':'🧑‍🔧';document.getElementById('menu').style.display='none';var h=document.querySelector('.hud h1');if(h)h.textContent=n?'🔧 Bancada do '+n:'🔧 Bancada';var sg=document.querySelector('.sign');if(sg)sg.textContent=n?'🔧 ELETRÔNICA DO '+n.toUpperCase()+' 📺':'🔧 ELETRÔNICA 📺';if(window.saveState)saveState();if(window.playIntro)playIntro();}</script>
+<div id="intro"><div id="scene">
+<div class="shop"><div class="sign">🔧 ELETRÔNICA DO MATEUS 📺</div>
+<div id="bubble"></div><div class="person" id="client" style="position:absolute">🚶<span id="handtv" style="position:absolute;left:5%;top:17%;font-size:.42em">📺</span></div><div id="tvset">📺</div>
+<div class="person" id="tech">🧑‍🔧</div><div class="counter"></div></div>
+<div class="bench"><div class="boardfake">PLACA DA FONTE NA BANCADA<br>primário → transformador → secundário 12V</div></div>
+</div><button id="skip" onclick="endIntro()">Pular ▸▸</button></div>
+
+<div id="game">
+<div class="hud"><h1>🔧 Bancada do Mateus</h1>
+<span class="pill">Nível <b id="level">1</b></span><span class="pill">Pontos <b id="score">1000</b></span>
+<span class="pill">Medições <b id="measures">0</b></span><span class="pill">Gasto <b id="spent">R$ 0</b></span>
+<span class="pill">Orçamento <b id="budget">R$ 60</b></span><span class="pill">Saldo <b id="saldo">R$ 0</b></span><span class="pill" id="tvpill">📺 TV desligada</span></div>
+
+<div class="meterbar">
+<button class="probe red" id="probeRed" onclick="armProbe('red')"><span class="tip">🔴</span>ponta<br>VERMELHA</button>
+<div class="meter"><div style="text-align:right;font-size:11px;color:#9ca3af">CONT<span id="contLed" aria-label="LED continuidade"></span></div><div class="display"><span id="reading">- - -</span><small id="modeLabel">escolha V~ ou V⎓, clique numa ponta e num ponto amarelo</small></div>
+<div class="modes"><button id="m-vac" onclick="setMode('vac')">V~ AC</button>
+<button id="m-vdc" onclick="setMode('vdc')">V⎓ DC</button>
+<button id="m-cont" onclick="setMode('cont')">•))) Continuidade</button></div></div>
+<button class="probe black" id="probeBlack" onclick="armProbe('black')"><span class="tip">⚫</span>ponta<br>PRETA</button>
+</div>
+
+<div class="boardwrap"><svg id="board" viewBox="0 0 1400 1800" preserveAspectRatio="xMidYMid meet" aria-label="Placa de fonte eletrônica"></svg></div>
+
+<div class="bar"><div id="msg"></div><div class="btns">
+<button class="warn" id="swapBtn" onclick="swapPart()" disabled>🪛 Trocar selecionado</button>
+<button class="good" id="powerBtn" onclick="toggleTomada()">🔌 Tirar da tomada</button><button class="good" id="tvBtn" onclick="toggleTV()">📺 Ligar TV</button><button onclick="reorcamento()">🧾 Reorçamento</button>
+<button onclick="startAttendance(false)">↻ Outra placa</button>
+<button class="good" id="nextBtn" onclick="startAttendance(true)" disabled>➡ Próximo nível</button>
+</div></div>
+</div>
+
+<div id="returnWin" aria-hidden="true"><div>✅ <b>Problema resolvido</b><br>Devolver equipamento para o cliente?<br><small>Teste em <b>Ligar TV</b> e confirme no check.</small></div><div class="retBtns"><button id="returnOk" onclick="deliverEquipment()">✔ Devolver</button><button id="returnX" onclick="collapseReturn()" aria-label="Recolher">✕</button></div></div>
+<button id="returnTab" onclick="showReturnWindow()" hidden>📦 Devolver ▸</button>
+<script>
+"use strict";
+const DEV_GRID=false;
+const $=id=>document.getElementById(id);
+const PARTS={
+ entrada:{name:"Entrada AC",cost:0,info:"Chegada da rede: ~220V~ entre L e N."},
+ fusivel:{name:"F1 Fusível 3,15A",cost:3,info:"Protege o primário. Aberto = nada depois dele."},
+ varistor:{name:"RV Varistor MOV",cost:4,info:"Protege contra surto. Em curto derruba a entrada e pode estourar o fusível."},
+ emi:{name:"LF Filtro EMI + X2",cost:6,info:"Filtro de linha: toroidal de cobre + capacitor X2 amarelo."},
+ ponte:{name:"BR Ponte retificadora",cost:8,info:"Ponte completa (4 diodos) retifica os dois semiciclos no primário; já no secundário flyback usa-se 1 diodo Schottky (D5), pois o chopper entrega pulsos num sentido só."},
+ capacitor:{name:"C1 Capacitor 400V",cost:12,info:"Filtra os ~310V DC. Seco = tensão baixa e ripple alto em AC."},
+ partida:{name:"R de partida (start-up)",cost:3,info:"Alimenta o VCC do PWM na partida. Aberto: 310V presente, fonte morta."},
+ pwm:{name:"U1 PWM UC3842",cost:14,info:"Controlador que manda pulsos no gate do MOSFET."},
+ mosfet:{name:"Q1 MOSFET (G-D-S)",cost:18,info:"3 pinos: gate, dreno, source, no dissipador. Queimado: 310V presente, nada no secundário."},
+ snubber:{name:"Snubber RCD",cost:5,info:"Amortece o pico no dreno do MOSFET."},
+ trafo:{name:"T1 Chopper HOT/COLD",cost:15,info:"Enrolamento primário P1–P2 (HOT) e enrolamento secundário S1–S2 (COLD, S2 = GND-S). 12V/5V/5VSB são barramentos derivados depois de D5/filtro, não saídas independentes do chopper. Solda fria = intermitente."},
+ pc817:{name:"U2 Fotoacoplador PC817",cost:6,info:"Cruza a isolação com o feedback. Aberto: saída sobe demais."},
+ diodo:{name:"D5 Diodo Schottky",cost:6,info:"Retifica a saída do chopper. Em curto derruba o secundário."},
+ capsaida:{name:"Capacitores de saída",cost:7,info:"Filtram 12V/5V. Estufado = ripple."},
+ indutor:{name:"L Indutor de saída",cost:6,info:"Toroidal que filtra a saída junto com os capacitores."},
+ tl431:{name:"TL431 + trimpot",cost:5,info:"Referência que regula a saída. Oxidado = tensão errada."},
+ saida:{name:"Conector 12V/5V/5VSB/GND",cost:0,info:"12V/5V principais só com o chaveamento ligado; 5VSB é o stand-by, sempre presente com o primário energizado, antes do PS_ON/Ligar TV. Meta: 12V e 5V estáveis em relação ao GND-S."}
+};
+const FAULTS=[
+{code:"F1_OPEN",id:"fusivel",label:"fusível aberto"},{code:"F1_SHORT",id:"fusivel",label:"fusível soldado/curto indevido"},
+{code:"RV1_SHORT",id:"varistor",label:"varistor em curto"},{code:"LF1_OPEN_L",id:"emi",label:"filtro EMI bobina L aberta"},
+{code:"LF1_OPEN_N",id:"emi",label:"filtro EMI bobina N aberta"},{code:"CX2_SHORT",id:"emi",label:"capacitor X2 em curto"},
+{code:"CX2_DEGRADED",id:"emi",label:"capacitor X2 degradado (ruído)"},{code:"BR1_OPEN_DIODE",id:"ponte",label:"ponte com diodo aberto"},
+{code:"BR1_SHORT",id:"ponte",label:"ponte em curto"},{code:"C1_HIGH_ESR",id:"capacitor",label:"capacitor 400V ESR alta/seco"},
+{code:"C1_OPEN",id:"capacitor",label:"capacitor 400V aberto"},{code:"R_START_OPEN",id:"partida",label:"resistor de partida aberto"},
+{code:"SNUBBER_OPEN",id:"snubber",label:"snubber RCD aberto"},{code:"Q1_SHORT_DS",id:"mosfet",label:"MOSFET em curto D-S"},
+{code:"Q1_OPEN",id:"mosfet",label:"MOSFET aberto"},{code:"U1_NO_DRIVE",id:"pwm",label:"UC3842 sem pulso OUT"},
+{code:"PC817_OPEN",id:"pc817",label:"fotoacoplador aberto"},{code:"TL431_FAULT",id:"tl431",label:"TL431 alterado"},
+{code:"D5_SHORT",id:"diodo",label:"Schottky em curto"},{code:"COUT_HIGH_ESR",id:"capsaida",label:"capacitor de saída ESR alta"}];
+
+/* ===== BOARD_DATA: fonte unica da verdade (spec PCB) =====
+   Base visual: placa Samsung HOT/COLD do estudo (linha de isolacao,
+   HOT impresso, chopper amarelo e fotoacoplador cruzando). */
+const BOARD_DATA={viewBox:{width:1400,height:1800},isolationY:900,components:[
+{id:"AC_IN",part:"entrada",name:"Entrada AC",zone:"HOT",x:260,y:200,width:120,height:70,shape:"ac",labelOffset:{dx:0,dy:-55},pins:[{id:"L",label:"L",dx:-30,dy:52,net:"AC_L"},{id:"N",label:"N",dx:30,dy:52,net:"AC_N"}]},
+{id:"F1",part:"fusivel",name:"F1 Fusível",zone:"HOT",x:580,y:200,width:130,height:42,shape:"fuse",labelOffset:{dx:0,dy:-40},pins:[{id:"1",label:"1",dx:-82,dy:0,net:"AC_L"},{id:"2",label:"2",dx:82,dy:0,net:"AC_L_FUSED"}]},
+{id:"RV1",part:"varistor",name:"RV Varistor",zone:"HOT",x:920,y:200,width:80,height:80,shape:"varistor",labelOffset:{dx:0,dy:-60},pins:[{id:"1",label:"1",dx:-22,dy:58,net:"AC_L_FUSED"},{id:"2",label:"2",dx:22,dy:58,net:"AC_N"}]},
+{id:"LF1",part:"emi",name:"LF1 Filtro EMI + X2",zone:"HOT",x:260,y:460,width:150,height:80,shape:"emi",labelOffset:{dx:0,dy:-110},pins:[{id:"l_in",label:"L-in",dx:-45,dy:-56,net:"LF1_L_IN"},{id:"n_in",label:"N-in",dx:45,dy:-56,net:"AC_N"},{id:"l_out",label:"L-out",dx:-45,dy:56,net:"AC_L_FILT"},{id:"n_out",label:"N-out",dx:45,dy:56,net:"AC_N_FILT"}]},
+{id:"BR1",part:"ponte",name:"BR1 Ponte Retificadora",zone:"HOT",x:620,y:460,width:180,height:80,shape:"bridge",labelOffset:{dx:0,dy:-60},pins:[{id:"plus",label:"+",dx:-72,dy:58,net:"HV_DC_PLUS",labelPos:"below"},{id:"ac1",label:"~",dx:-24,dy:58,net:"AC_L_FILT",labelPos:"below"},{id:"ac2",label:"~",dx:24,dy:58,net:"AC_N_FILT",labelPos:"below"},{id:"minus",label:"-",dx:72,dy:58,net:"GND_HOT",labelPos:"below"}]},
+{id:"C1",part:"capacitor",name:"C1 Capacitor 400V",zone:"HOT",x:1000,y:460,width:100,height:100,shape:"cap400",labelOffset:{dx:0,dy:-70},pins:[{id:"plus",label:"+",dx:-28,dy:68,net:"HV_DC_PLUS"},{id:"minus",label:"-",dx:28,dy:68,net:"GND_HOT"}]},
+{id:"R1",part:"partida",name:"R Partida",zone:"HOT",x:240,y:740,width:140,height:64,shape:"resistor",labelOffset:{dx:0,dy:-95},pins:[{id:"1",label:"310V",dx:-45,dy:-55,net:"HV_DC_PLUS"},{id:"2",label:"VCC",dx:45,dy:55,net:"VCC"}]},
+{id:"U1",part:"pwm",name:"U1 UC3842",zone:"HOT",x:660,y:740,width:150,height:110,shape:"pwm",labelOffset:{dx:0,dy:-105},pins:[{id:"vcc",label:"VCC",dx:-50,dy:-70,net:"VCC"},{id:"fb",label:"FB",dx:50,dy:-70,net:"FB_HOT"},{id:"out",label:"OUT",dx:50,dy:70,net:"GATE"},{id:"gnd",label:"GND",dx:-50,dy:70,net:"GND_HOT"}]},
+{id:"Q1",part:"mosfet",name:"Q1 MOSFET",zone:"HOT",x:1010,y:710,width:130,height:120,shape:"mosfet",labelOffset:{dx:-120,dy:-140},pins:[{id:"G",label:"G",dx:-45,dy:75,net:"GATE"},{id:"D",label:"D",dx:0,dy:-75,net:"Q1_DRAIN",labelPos:"above"},{id:"S",label:"S",dx:45,dy:75,net:"GND_HOT"}]},
+{id:"SN1",part:"snubber",name:"Snubber RCD",zone:"HOT",x:1240,y:700,width:150,height:60,shape:"snubber",labelOffset:{dx:0,dy:-85},pins:[{id:"1",label:"D",dx:-40,dy:-50,net:"Q1_DRAIN"},{id:"2",label:"310V",dx:40,dy:-50,net:"HV_DC_PLUS"}]},
+{id:"T1",part:"trafo",name:"T1 Chopper",zone:"ISOLATION",x:520,y:900,width:180,height:120,shape:"chopper",labelOffset:{dx:-140,dy:125},pins:[{id:"p1",label:"P1",dx:-50,dy:-80,net:"HV_DC_PLUS",labelPos:"above"},{id:"p2",label:"P2",dx:50,dy:-80,net:"Q1_DRAIN",labelPos:"above"},{id:"s1",label:"S1~",dx:-50,dy:80,net:"SEC_AC",labelPos:"below"},{id:"s2",label:"S2 GND-S",dx:50,dy:80,net:"GND_COLD",labelPos:"below"}]},
+{id:"U2",part:"pc817",name:"U2 PC817",zone:"ISOLATION",x:920,y:900,width:130,height:90,shape:"opto",labelOffset:{dx:115,dy:125},pins:[{id:"4",label:"4(C)",dx:-34,dy:-65,net:"FB_HOT"},{id:"3",label:"3(E)",dx:34,dy:-65,net:"GND_HOT"},{id:"1",label:"1(A)",dx:-34,dy:65,net:"OPTO_LED_A"},{id:"2",label:"2(K)",dx:34,dy:65,net:"OPTO_LED_K"}]},
+{id:"D5",part:"diodo",name:"D5 Schottky",zone:"COLD",x:300,y:1220,width:160,height:70,shape:"schottky",labelOffset:{dx:0,dy:-90},pins:[{id:"A",label:"A",dx:-95,dy:0,net:"SEC_AC"},{id:"K",label:"K",dx:95,dy:0,net:"V12"}]},
+{id:"C2",part:"capsaida",name:"C Saída 25V",zone:"COLD",x:700,y:1220,width:160,height:100,shape:"capout",labelOffset:{dx:0,dy:-105},pins:[{id:"plus",label:"+12V",dx:-35,dy:75,net:"V12"},{id:"minus",label:"GND",dx:35,dy:75,net:"GND_COLD"}]},
+{id:"L1",part:"indutor",name:"L Saída",zone:"COLD",x:1100,y:1220,width:120,height:120,shape:"inductor",labelOffset:{dx:0,dy:-105},pins:[{id:"1",label:"12V",dx:-35,dy:-80,net:"V12"},{id:"2",label:"5V",dx:35,dy:80,net:"V5"}]},
+{id:"U3",part:"tl431",name:"TL431+ajuste",zone:"COLD",x:420,y:1520,width:170,height:100,shape:"tl431",labelOffset:{dx:0,dy:-105},pins:[{id:"ref",label:"REF",dx:-55,dy:-70,net:"TL_REF"},{id:"k",label:"K",dx:55,dy:-70,net:"OPTO_LED_K"},{id:"a",label:"A",dx:0,dy:75,net:"GND_COLD",labelPos:"below"}]},
+{id:"OUT",part:"saida",name:"Saídas 12V/5V/5VSB",zone:"COLD",x:920,y:1520,width:300,height:110,shape:"output",labelOffset:{dx:0,dy:-170},pins:[{id:"v12",label:"12V",dx:-120,dy:-75,net:"V12",labelPos:"above"},{id:"v5",label:"5V",dx:-40,dy:-75,net:"V5",labelPos:"above"},{id:"v5sb",label:"5VSB",dx:40,dy:-75,net:"V5SB",labelPos:"above"},{id:"gnd",label:"GND-S",dx:120,dy:-75,net:"GND_COLD",labelPos:"above"}]}
+],traces:[]};
+/* trilhas: ligam pinos da MESMA net, em cadeia, sempre pino->pino */
+(function(){const byNet={};
+ BOARD_DATA.components.forEach(c=>c.pins.forEach(p=>{(byNet[p.net]=byNet[p.net]||[]).push(c.id+"."+p.id);}));
+ const colors={LF1_L_IN:"#e53935",V5SB:"#fb923c",AC_L:"#e53935",AC_N:"#90caf9",AC_L_FUSED:"#e53935",AC_L_FILT:"#ef9a9a",AC_N_FILT:"#90caf9",HV_DC_PLUS:"#ffb300",GND_HOT:"#78909c",GND_COLD:"#78909c",V12:"#66bb6a",V5:"#ffee58"};
+ Object.keys(byNet).forEach(net=>{const refs=byNet[net];
+  for(let i=1;i<refs.length;i++)BOARD_DATA.traces.push({net:net,from:refs[i-1],to:refs[i],color:colors[net]||"#4ade80"});});
+ BOARD_DATA.traces.push({net:"LF1_L_IN",from:"AC_IN.L",to:"LF1.l_in",color:"#e53935"});
+ /* V4: ligacoes explicitas do secundario */
+ BOARD_DATA.traces.push({net:"TL_REF",from:"U3.ref",to:"C2.plus",color:"#f472b6"});
+ BOARD_DATA.traces.push({net:"OPTO_LED_K",from:"U3.k",to:"U2.2",color:"#f472b6"});
+ BOARD_DATA.traces.push({net:"OPTO_LED_A",from:"U2.1",to:"OUT.v5",color:"#fb923c"});
+ BOARD_DATA.traces.push({net:"V5SB",from:"C2.plus",to:"OUT.v5sb",color:"#fb923c"});
+ BOARD_DATA.traces.push({net:"SEC_AC",from:"T1.s1",to:"D5.A",color:"#66bb6a"});
+})();
+function getPinPosition(board,ref){const parts=ref.split(".");const comp=board.components.find(c=>c.id===parts[0]);
+ const pin=comp.pins.find(p=>p.id===parts[1]);
+ return {x:comp.x+pin.dx,y:comp.y+pin.dy,label:pin.label,net:pin.net,comp:comp,pin:pin};}
+function roundedPath(pts,radius){
+ radius=radius||16;
+ if(!pts||pts.length<2)return "";
+ let d="M "+pts[0].x+" "+pts[0].y;
+ for(let i=1;i<pts.length-1;i++){
+  const prev=pts[i-1],curr=pts[i],next=pts[i+1];
+  const v1x=prev.x-curr.x,v1y=prev.y-curr.y,v2x=next.x-curr.x,v2y=next.y-curr.y;
+  const len1=Math.hypot(v1x,v1y),len2=Math.hypot(v2x,v2y);
+  if(len1===0||len2===0)continue;
+  const r=Math.min(radius,len1/2,len2/2);
+  d+=" L "+(curr.x+v1x/len1*r)+" "+(curr.y+v1y/len1*r)+" Q "+curr.x+" "+curr.y+" "+(curr.x+v2x/len2*r)+" "+(curr.y+v2y/len2*r);
+ }
+ const last=pts[pts.length-1];
+ return d+" L "+last.x+" "+last.y;
+}
+const NET_WIDTH={LF1_L_IN:7,V5SB:7,AC_L:7,AC_N:7,AC_L_FUSED:7,AC_L_FILT:7,AC_N_FILT:7,HV_DC_PLUS:8,GND_HOT:7,SEC_AC:7,GND_COLD:7,V12:7,V5:7,OUT_12V:7,OUT_5V:7,Q1_DRAIN:7,FB_HOT:3.5,OPTO_LED_A:3.5,OPTO_LED_K:3.5,VCC:3.5,REF:3.5,TL_REF:3.5,GATE:3.5};
+function compRect(c){const box=SHAPE_BOX[c.shape]||[80,50];
+ const sc=Math.min(c.width/box[0],c.height/box[1])*0.92;
+ return {x1:c.x-box[0]*sc/2,y1:c.y-box[1]*sc/2,x2:c.x+box[0]*sc/2,y2:c.y+box[1]*sc/2};}
+function titleRect(c){const o=c.labelOffset||{dx:0,dy:-c.height/2-50};
+ const anchor=o.dx<-20?"end":(o.dx>20?"start":"middle");
+ const ly=c.y+o.dy+(o.dy===0?10:0),tw=c.name.length*16.5,x=c.x+o.dx;
+ const x1=anchor==="end"?x-tw:(anchor==="start"?x:x-tw/2);
+ return {x1:x1,y1:ly-30,x2:x1+tw,y2:ly};}
+function routePoints(p1,p2,net){
+ if(p1.x===p2.x||p1.y===p2.y)return [p1,p2];
+ const rects=BOARD_DATA.components.map(compRect).concat(BOARD_DATA.components.map(titleRect));
+ const pads=[];
+ BOARD_DATA.components.forEach(c=>c.pins.forEach(pin=>{if(pin.net!==net)pads.push({x:c.x+pin.dx,y:c.y+pin.dy});}));
+ function score(pts){
+  let sc=0;
+  for(let i=1;i<pts.length;i++){
+   const a=pts[i-1],b=pts[i],len=Math.hypot(b.x-a.x,b.y-a.y);
+   sc+=len*0.05;
+   const steps=Math.max(1,Math.round(len/12));
+   for(let k=1;k<steps;k++){
+    const x=a.x+(b.x-a.x)*k/steps,y=a.y+(b.y-a.y)*k/steps;
+    for(const r of rects)if(x>r.x1-4&&x<r.x2+4&&y>r.y1-4&&y<r.y2+4)sc+=25;
+    if(y>850&&y<950&&!((x>420&&x<620)||(x>845&&x<995)))sc+=60;
+   }
+   for(const pd of pads){
+    const dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy||1;
+    let t=((pd.x-a.x)*dx+(pd.y-a.y)*dy)/L2;t=Math.max(0,Math.min(1,t));
+    if(Math.hypot(pd.x-(a.x+t*dx),pd.y-(a.y+t*dy))<26)sc+=150;
+   }
+  }
+  return sc;
+ }
+ const cands=[];
+ const midY0=(p1.y+p2.y)/2;
+ const yVals=new Set([midY0]);
+ for(let y=80;y<=1720;y+=40)yVals.add(y);
+ yVals.forEach(my=>{
+  if(p1.y<850&&p2.y<850&&my>830)return;
+  if(p1.y>950&&p2.y>950&&my<970)return;
+  cands.push([p1,{x:p1.x,y:my},{x:p2.x,y:my},p2]);
+ });
+ for(let mx=80;mx<=1320;mx+=40)cands.push([p1,{x:mx,y:p1.y},{x:mx,y:p2.y},p2]);
+ let best=cands[0],bestSc=Infinity;
+ cands.forEach(c=>{const sc=score(c);if(sc<bestSc){bestSc=sc;best=c;}});
+ return best;
+}
+const SHAPES={
+ ac:'<rect x="-34" y="-18" width="68" height="36" rx="16" fill="#111827" stroke="#9ca3af" stroke-width="2"/><rect x="-20" y="-9" width="7" height="18" fill="#e5e7eb"/><rect x="13" y="-9" width="7" height="18" fill="#e5e7eb"/>',
+ fuse:'<rect x="-32" y="-11" width="64" height="22" rx="11" fill="rgba(191,219,254,.35)" stroke="#bfdbfe" stroke-width="2"/><path d="M-26 0 q7-8 13 0 q7 8 13 0 q7-8 13 0 q7 8 13 0" stroke="#f8fafc" stroke-width="2" fill="none"/>',
+ varistor:'<circle r="24" fill="#2563eb" stroke="#bfdbfe" stroke-width="2"/>',
+ emi:'<circle cx="-18" r="20" fill="#292524" stroke="#a8a29e" stroke-width="2"/><path d="M-18 -20 V20 M-38 0 H2 M-32 -14 L-4 14 M-4 -14 L-32 14" stroke="#d97706" stroke-width="4"/><circle cx="-18" r="8" fill="#14532d"/><rect x="8" y="-15" width="30" height="30" rx="3" fill="#facc15"/><text x="23" y="4" text-anchor="middle" font-size="9" font-weight="800" fill="#111">X2</text>',
+ bridge:'<rect x="-42" y="-22" width="84" height="44" rx="6" fill="#1f2937" stroke="#9ca3af" stroke-width="2"/><text y="7" text-anchor="middle" font-size="16" fill="#facc15" font-weight="800">+ ~ ~ -</text>',
+ cap400:'<circle r="26" fill="#1f2937" stroke="#d1d5db" stroke-width="2"/><path d="M-17 -17 L17 17 M17 -17 L-17 17" stroke="#9ca3af" stroke-width="3"/><text y="5" text-anchor="middle" font-size="13" fill="#fff" font-weight="800">400V</text>',
+ resistor:'<rect x="-36" y="-13" width="72" height="26" rx="13" fill="#e7c9a9" stroke="#92400e"/><path d="M-16 -13 V13 M0 -13 V13 M16 -13 V13" stroke="#dc2626" stroke-width="4"/>',
+ pwm:'<rect x="-36" y="-25" width="72" height="50" rx="6" fill="#111827" stroke="#9ca3af" stroke-width="2"/><text y="5" text-anchor="middle" font-size="14" fill="#fff" font-weight="800">UC3842</text>',
+ mosfet:'<rect x="-31" y="-27" width="62" height="54" fill="#9ca3af"/><rect x="-17" y="-20" width="34" height="40" rx="5" fill="#111827" stroke="#d1d5db"/>',
+ snubber:'<rect x="-36" y="-12" width="34" height="24" rx="10" fill="#111827" stroke="#d1d5db"/><rect x="8" y="-13" width="26" height="26" rx="4" fill="#facc15"/>',
+ chopper:'<rect x="-44" y="-31" width="88" height="62" rx="7" fill="#facc15" stroke="#713f12" stroke-width="3"/><rect x="-27" y="-20" width="54" height="40" fill="#fef08a" stroke="#a16207" stroke-width="2"/><line x1="-27" y1="0" x2="27" y2="0" stroke="#a16207" stroke-width="2" stroke-dasharray="4 3"/><text y="-7" text-anchor="middle" font-size="10" font-weight="800" fill="#713f12">primário</text><text y="15" text-anchor="middle" font-size="10" font-weight="800" fill="#713f12">secundário</text>',
+ opto:'<rect x="-31" y="-23" width="62" height="46" rx="6" fill="#111827" stroke="#d1d5db" stroke-width="2"/><text y="5" text-anchor="middle" font-size="14" fill="#fff" font-weight="800">PC817</text>',
+ schottky:'<rect x="-36" y="-15" width="72" height="30" rx="9" fill="#111827" stroke="#d1d5db"/><rect x="22" y="-15" width="9" height="30" fill="#e5e7eb"/>',
+ capout:'<circle cx="-18" r="22" fill="#1f2937" stroke="#d1d5db" stroke-width="2"/><path d="M-32 -14 L-4 14 M-4 -14 L-32 14" stroke="#9ca3af" stroke-width="3"/><circle cx="24" r="17" fill="#1d4ed8" stroke="#d1d5db" stroke-width="2"/>',
+ inductor:'<circle r="27" fill="#292524" stroke="#a8a29e" stroke-width="2"/><path d="M0 -27 V27 M-27 0 H27 M-19 -19 L19 19 M19 -19 L-19 19" stroke="#d97706" stroke-width="5"/><circle r="10" fill="#14532d"/>',
+ tl431:'<rect x="-38" y="-20" width="34" height="40" rx="14" fill="#111827" stroke="#d1d5db"/><rect x="10" y="-18" width="34" height="34" rx="5" fill="#2563eb"/><circle cx="27" cy="-1" r="10" fill="#facc15"/>',
+ output:'<rect x="-52" y="-24" width="104" height="48" rx="8" fill="#f8fafc" stroke="#9ca3af"/><circle cx="-34" r="9" fill="#ef4444"/><circle r="9" fill="#facc15"/><circle cx="34" r="9" fill="#111827"/>'
+};
+const SHAPE_BOX={ac:[68,36],fuse:[64,22],varistor:[48,48],emi:[76,40],bridge:[84,44],cap400:[52,52],resistor:[72,26],pwm:[72,50],mosfet:[62,54],snubber:[70,26],chopper:[88,62],opto:[62,46],schottky:[72,30],capout:[80,44],inductor:[54,54],tl431:[82,40],output:[104,48]};
+function renderPCB(){
+ const svg=$("board"),board=BOARD_DATA;
+ svg.setAttribute("viewBox","0 0 "+board.viewBox.width+" "+board.viewBox.height);
+ /* 1. fundo + faixa/linha de isolacao */
+ let h='<g id="bgLayer">';
+ h+='<rect x="10" y="10" width="1380" height="1780" rx="24" fill="none" stroke="#22c55e" stroke-width="4" opacity=".5"/>';
+ h+='<rect x="10" y="850" width="1380" height="100" fill="rgba(250,204,21,.07)"/>';
+ h+='<text x="62" y="450" transform="rotate(-90 62 450)" text-anchor="middle" font-size="36" fill="#fca5a5" font-weight="900">HOT — PRIMÁRIO</text>';
+ h+='<text x="62" y="1350" transform="rotate(-90 62 1350)" text-anchor="middle" font-size="36" fill="#93c5fd" font-weight="900">COLD — SECUNDÁRIO</text>';
+ h+='<line x1="10" y1="'+board.isolationY+'" x2="1390" y2="'+board.isolationY+'" stroke="#fef9c3" stroke-width="5" stroke-dasharray="20 14"/>';
+ h+='<text x="1360" y="878" text-anchor="end" font-size="26" fill="#fef9c3" font-weight="700">ISOLAÇÃO</text></g>';
+ /* 2. trilhas ortogonais pino->pino, atras de tudo */
+ h+='<g id="tracesLayer">';
+ board.traces.forEach(t=>{const p1=getPinPosition(board,t.from),p2=getPinPosition(board,t.to);
+  const w=NET_WIDTH[t.net]||4;
+  h+='<path d="'+roundedPath(routePoints(p1,p2,t.net),w>5?20:14)+'" fill="none" stroke="'+t.color+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round" opacity=".85" data-net="'+t.net+'"/>';});
+ h+='</g>';
+ /* 3. corpos dos componentes */
+ h+='<g id="bodyLayer">';
+ board.components.forEach(c=>{
+  const box=SHAPE_BOX[c.shape]||[80,50];
+  const sc=Math.min(c.width/box[0],c.height/box[1])*0.92;
+  h+='<g class="comp" data-id="'+c.part+'" transform="translate('+c.x+','+c.y+')">';
+  h+='<rect class="halo" x="'+(-c.width/2-10)+'" y="'+(-c.height/2-10)+'" width="'+(c.width+20)+'" height="'+(c.height+20)+'" rx="18"/>';
+  h+='<g transform="scale('+sc.toFixed(3)+')">'+(SHAPES[c.shape]||"")+'</g></g>';
+ });
+ h+='</g>';
+ /* 4. pads clicaveis (preenchidos em drawPads) */
+ h+='<g id="pads"></g>';
+ /* 5. nomes/rotulos, com labelOffset, sem tocar corpos nem pads */
+ h+='<g id="labelsLayer" pointer-events="none">';
+ board.components.forEach(c=>{
+  const o=c.labelOffset||{dx:0,dy:-c.height/2-50};
+  const anchor=o.dx<-20?"end":(o.dx>20?"start":"middle");
+  const ly=c.y+o.dy+(o.dy===0?10:0);
+  h+='<text x="'+(c.x+o.dx)+'" y="'+ly+'" text-anchor="'+anchor+'" font-size="30" fill="#dcfce7" font-weight="700">'+c.name+'</text>';
+ });
+ h+='</g><g id="probes"></g>';
+ svg.innerHTML=h;
+ document.querySelectorAll(".comp").forEach(el=>el.addEventListener("click",()=>selectPart(el.dataset.id)));
+ drawPads();
+}
+let level=1,score=1000,measures=0,spent=0,budget=60;
+let fault=null,activeFaults=[],fixed=false,selected=null,mode=null,armed=null,placed={},tomadaLigada=true,tvOn=false,paid=false,
+currentClient={emoji:"🚶",name:"Cliente"},currentEquip={icon:"📺",name:"TV",art:"minha"},pcbColor="verde",saldo=(()=>{try{return +(localStorage.getItem("smps_saldo")||0)}catch(e){return 0}})(),estoque={};Object.keys(PARTS).forEach(k=>estoque[k]=2);function hasFault(c){return activeFaults.some(f=>f.code===c)}
+const CLIENTS=[{emoji:"🚶🏻"},{emoji:"🚶🏼"},{emoji:"🚶🏽"},{emoji:"🚶🏾"},{emoji:"🚶🏿"},{emoji:"🚶🏻‍♀️"},{emoji:"🚶🏼‍♀️"},{emoji:"🚶🏽‍♀️"},{emoji:"🚶🏾‍♀️"},{emoji:"🚶🏿‍♀️"},{emoji:"🚶🏻‍♂️"},{emoji:"🚶🏼‍♂️"},{emoji:"🚶🏽‍♂️"},{emoji:"🚶🏾‍♂️"},{emoji:"🚶🏿‍♂️"}].map(c=>({...c,name:"Cliente"}));
+const EQUIPMENTS=[{icon:"📺",name:"TV",art:"minha"},{icon:"📻",name:"rádio/som",art:"meu"},{icon:"🖨️",name:"impressora",art:"minha"},{icon:"📺",name:"TV",art:"minha"}];
+const PCB_COLORS={verde:["#166534","#14532d","#052e16"],azul:["#1d4ed8","#1e3a8a","#0b1e4b"],vermelho:["#991b1b","#7f1d1d","#450a0a"]};
+function applyVariety(){
+ const c=PCB_COLORS[pcbColor]||PCB_COLORS.verde;
+ document.documentElement.style.setProperty("--pcb1",c[0]);document.documentElement.style.setProperty("--pcb2",c[1]);document.documentElement.style.setProperty("--pcb3",c[2]);
+ const bw=document.querySelector(".boardwrap");if(bw){bw.style.background=c[2];bw.style.borderColor=c[0];}
+ const cl=$("client");if(cl&&cl.firstChild)cl.firstChild.textContent=currentClient.emoji;
+ const ht=$("handtv");if(ht)ht.textContent=currentEquip.icon;
+ const tv=$("tvset");if(tv)tv.textContent=currentEquip.icon;
+}
+/* Persistencia COMPLETA: nome, genero, cena atual e estado do atendimento.
+   Salva em localStorage + sessionStorage + window.name + history.state: webview que
+   RECARREGA a pagina ao girar (vertical/horizontal) restaura sem voltar ao menu,
+   mesmo se o localStorage for apagado/efemero nesse webview. */
+let _lastHeavySave=0;
+function collectState(){
+ return {v:2,savedAt:Date.now(),started:!!window.started,scene:window.__scene||(window.started?"bench":"menu"),
+  playerName:window.playerName||"",playerFem:!!window.playerFem,
+  level,score,measures,spent,budget,saldo,tomadaLigada,tvOn,paid,fixed,selected,mode,armed,placed,estoque,
+  faults:activeFaults.map(f=>f.code),faultLabel:fault?fault.label:"",returnFaultLabel:window.__returnFaultLabel||"",
+  currentClient,currentEquip,pcbColor,boardView:window.__boardView||null,
+  nextDisabled:!!($("nextBtn")&&$("nextBtn").disabled),
+  returnShow:!!($("returnWin")&&$("returnWin").classList.contains("show")),
+  returnTabHidden:!($("returnTab")&&!$("returnTab").hidden),
+  msg:$("msg")?$("msg").innerHTML:"",reading:$("reading")?$("reading").textContent:"",
+  modeLabel:$("modeLabel")?$("modeLabel").textContent:"",tvpill:$("tvpill")?$("tvpill").textContent:""};
+}
+function saveState(force){
+ let st;try{st=collectState();}catch(e){return;}
+ const json=JSON.stringify(st);
+ try{localStorage.setItem("smps_state",json);}catch(e){}
+ try{sessionStorage.setItem("smps_state",json);}catch(e){}
+ const now=Date.now();
+ if(force||now-_lastHeavySave>2000){_lastHeavySave=now;
+  try{window.name="SMPS_STATE_V2:"+json;}catch(e){}
+  try{history.replaceState({smps:st},"");}catch(e){}
+ }
+}
+function readSavedState(){
+ const cands=[];
+ const push=v=>{try{const o=typeof v==="string"?JSON.parse(v):v;if(o&&Array.isArray(o.faults))cands.push(o);}catch(e){}};
+ try{push(localStorage.getItem("smps_state"));}catch(e){}
+ try{push(sessionStorage.getItem("smps_state"));}catch(e){}
+ try{if(window.name&&window.name.indexOf("SMPS_STATE_V2:")===0)push(window.name.slice(14));}catch(e){}
+ try{if(history.state&&history.state.smps)push(history.state.smps);}catch(e){}
+ cands.sort((a,b)=>(b.savedAt||0)-(a.savedAt||0));
+ return cands[0]||null;
+}
+function setScene(scene){window.__scene=scene;saveState(true);}
+/* girar/fechar/recarregar: salva na hora, antes de o webview recarregar a pagina */
+window.addEventListener("pagehide",()=>saveState(true));
+window.addEventListener("beforeunload",()=>saveState(true));
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")saveState(true);});
+window.addEventListener("orientationchange",()=>saveState(true));
+let _resizeSaveT=null;
+window.addEventListener("resize",()=>{clearTimeout(_resizeSaveT);_resizeSaveT=setTimeout(()=>saveState(true),120);});
+/* rascunho do menu: nome/genero digitados sobrevivem a rotacao mesmo antes do PLAY */
+(function(){
+ const pn=$("pname");
+ if(pn)pn.addEventListener("input",()=>{if(!window.started){window.playerName=pn.value.trim();window.__scene="menu";saveState(true);}});
+ document.querySelectorAll('input[name=gender]').forEach(r=>r.addEventListener("change",()=>{
+  if(!window.started){window.playerFem=r.value==="f";window.__scene="menu";saveState(true);}}));
+})();
+
+function potentials(){
+ const p={AC_L:0,AC_N:0,LF1_L_IN:0,AC_L_FUSED:0,AC_L_FILT:0,AC_N_FILT:0,HV_DC_PLUS:0,GND_HOT:0,VCC:0,FB_HOT:0,GATE:0,Q1_DRAIN:0,SEC_AC:0,GND_COLD:0,OPTO_LED_A:0,OPTO_LED_K:0,TL_REF:0,V12:0,V5:0,V5SB:0};
+ if(!tomadaLigada)return p;
+ p.AC_L=220;p.LF1_L_IN=220; /* ramificacao anterior ao corte: L e LF1 L-in mantem 220V~ mesmo com F1 aberto; zero so apos F1 */
+ const shortPrim=hasFault("RV1_SHORT")||hasFault("CX2_SHORT")||hasFault("BR1_SHORT")||hasFault("Q1_SHORT_DS");
+ const fuseOpen=hasFault("F1_OPEN")||(shortPrim&&!hasFault("F1_SHORT"));
+ if(fuseOpen)return p;
+ p.AC_L_FUSED=220;
+ if(hasFault("LF1_OPEN_L")){p.AC_N_FILT=0;return p;}
+ if(hasFault("LF1_OPEN_N")){p.AC_L_FILT=220;return p;}
+ p.AC_L_FILT=220;p.AC_N_FILT=0;
+ let hv=310;
+ if(hasFault("BR1_OPEN_DIODE"))hv=215;
+ if(hasFault("C1_HIGH_ESR"))hv=203;
+ if(hasFault("C1_OPEN"))hv=165;
+ p.HV_DC_PLUS=hv;p.Q1_DRAIN=hv;p.V5SB=5; /* stand-by presente com primario energizado, antes do PS_ON/chaveamento principal */
+ p.VCC=hasFault("R_START_OPEN")?0:(hasFault("U1_NO_DRIVE")?8:14);
+ const switching=!hasFault("R_START_OPEN")&&!hasFault("U1_NO_DRIVE")&&!hasFault("Q1_OPEN")&&!hasFault("Q1_SHORT_DS");
+ p.GATE=switching?5:0;p.FB_HOT=2.5;
+ if(!switching)return p;
+ p.SEC_AC=18;
+ if(hasFault("D5_SHORT")){p.SEC_AC=1.8;p.V12=0.7;p.V5=0.3;return p;}
+ p.V12=12;p.V5=5;p.OPTO_LED_A=5;p.OPTO_LED_K=3.8;p.TL_REF=2.5;
+ if(hasFault("C1_HIGH_ESR")||hasFault("C1_OPEN")||hasFault("BR1_OPEN_DIODE")){p.V12=7.4;p.V5=3.1;p.SEC_AC=10;}
+ if(hasFault("COUT_HIGH_ESR")){p.V12=9.8;p.V5=4.1;}
+ if(hasFault("TL431_FAULT")){p.V12=9.2;p.V5=3.8;p.TL_REF=1.2;}
+ if(hasFault("PC817_OPEN")){p.SEC_AC=26;p.V12=18;p.V5=7.5;p.FB_HOT=0;}
+ if(hasFault("CX2_DEGRADED"))p._noise=true;
+ return p;
+}
+function drawPads(){
+ const g=$("pads");g.innerHTML="";
+ BOARD_DATA.components.forEach(c=>c.pins.forEach(pin=>{
+  const px=c.x+pin.dx,py=c.y+pin.dy;
+  const pad={id:pin.net,net:pin.net,x:px,y:py,label:c.name+" "+pin.label};
+  const el=document.createElementNS("http://www.w3.org/2000/svg","g");
+  el.setAttribute("class","pad");el.dataset.net=pin.net;el.dataset.pin=c.id+"."+pin.id;
+  let lx,ly,anchor;
+  if(pin.labelPos==="below"){lx=px;ly=py+46;anchor="middle";}
+  else if(pin.labelPos==="above"){lx=px;ly=py-30;anchor="middle";}
+  else if(pin.dx<0){lx=px-24;ly=py+9;anchor="end";}
+  else if(pin.dx>0){lx=px+24;ly=py+9;anchor="start";}
+  else{lx=px;ly=py-30;anchor="middle";}
+  const tw=pin.label.length*15+18;
+  const bx=anchor==="end"?lx-tw+9:(anchor==="start"?lx-9:lx-tw/2);
+  const rect=compRect(c);
+  const vx=px-c.x,vy=py-c.y;
+  let tt=1;
+  if(vx!==0)tt=Math.min(tt,((vx>0?rect.x2:rect.x1)-c.x)/vx);
+  if(vy!==0)tt=Math.min(tt,((vy>0?rect.y2:rect.y1)-c.y)/vy);
+  tt=Math.max(0,Math.min(1,tt));
+  const leadX=c.x+vx*tt,leadY=c.y+vy*tt;
+  el.innerHTML='<circle class="touch" cx="'+px+'" cy="'+py+'" r="36"></circle>'
+   +'<line class="lead" x1="'+leadX.toFixed(1)+'" y1="'+leadY.toFixed(1)+'" x2="'+px+'" y2="'+py+'"></line>'
+   +'<circle class="ring" cx="'+px+'" cy="'+py+'" r="8.5"></circle>'
+   +'<circle class="core" cx="'+px+'" cy="'+py+'" r="5.5"></circle>'
+   +'<rect x="'+bx+'" y="'+(ly-25)+'" width="'+tw+'" height="34" rx="8" fill="rgba(2,6,23,.72)" pointer-events="none"></rect>'
+   +'<text x="'+lx+'" y="'+ly+'" text-anchor="'+anchor+'" font-size="24">'+pin.label+"</text>";
+  el.addEventListener("click",ev=>{ev.stopPropagation();onPad(pad);});
+  g.appendChild(el);
+ }));
+}
+function updateHud(){
+ $("level").textContent=level;$("score").textContent=Math.max(0,Math.round(score));
+ $("measures").textContent=measures;$("spent").textContent="R$ "+spent;$("budget").textContent="R$ "+budget;
+ $("saldo").textContent="R$ "+saldo;$("powerBtn").textContent=tomadaLigada?"🔌 Tirar da tomada":"🔌 Ligar na tomada";$("tvBtn").textContent=currentEquip.icon+(tvOn?" Desligar ":" Ligar ")+currentEquip.name;$("swapBtn").disabled=!selected||PARTS[selected].cost===0;
+ $("swapBtn").textContent=selected&&PARTS[selected].cost?"🪛 Trocar "+PARTS[selected].name+" (R$ "+PARTS[selected].cost+")":"🪛 Trocar selecionado";
+ saveState();
+}
+function say(h){$("msg").innerHTML=h;}
+function setReading(t,l){$("reading").textContent=t;if(l)$("modeLabel").textContent=l;}
+let audioCtx=null,beepOsc=null,beepGain=null;
+function setContState(closed){
+ const led=$("contLed");if(led)led.classList.toggle("on",!!closed);
+ if(closed){
+  try{
+   if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+   if(audioCtx.state==="suspended")audioCtx.resume();
+   if(!beepOsc){beepOsc=audioCtx.createOscillator();beepGain=audioCtx.createGain();
+    beepOsc.type="sine";beepOsc.frequency.value=2093;beepGain.gain.value=0.06;
+    beepOsc.connect(beepGain);beepGain.connect(audioCtx.destination);beepOsc.start();}
+  }catch(e){}
+ }else if(beepOsc){try{beepOsc.stop();}catch(e){} beepOsc=null;beepGain=null;}
+}
+function contClosed(a,b){
+ if(a.id===b.id)return true;
+ const pair=(x,y)=>((a.id===x&&b.id===y)||(a.id===y&&b.id===x));
+ if(pair("AC_L","AC_L_FUSED"))return !hasFault("F1_OPEN");
+ if(pair("LF1_L_IN","AC_L_FILT"))return !hasFault("LF1_OPEN_L");
+ if(pair("AC_N","AC_N_FILT"))return !hasFault("LF1_OPEN_N");
+ if(pair("AC_L","LF1_L_IN"))return true;
+ if(pair("V12","V5SB")||pair("TL_REF","V12")||pair("OPTO_LED_K","TL_REF"))return true;
+ if(pair("SEC_AC","V12"))return hasFault("D5_SHORT");
+ if(pair("HV_DC_PLUS","GND_HOT"))return hasFault("BR1_SHORT")||hasFault("Q1_SHORT_DS");
+ if(pair("AC_L_FUSED","AC_N"))return hasFault("RV1_SHORT");
+ return false;
+}
+function clearProbes(){
+ setContState(false);
+ armed=null;placed={};
+ const g=$("probes");if(g)g.innerHTML="";
+ $("probeRed").classList.remove("armed","placed");
+ $("probeBlack").classList.remove("armed","placed");
+}
+function setMode(m){
+ const names={vac:"V~ tensão alternada",vdc:"V⎓ tensão contínua",cont:"continuidade / Ω"};
+ if(mode===m){ /* clicar de novo no mesmo modo: DESLIGA o multimetro */
+  mode=null;clearProbes();setContState(false);
+  ["vac","vdc","cont"].forEach(k=>$("m-"+k).classList.remove("on"));
+  setReading("- - -","multímetro desligado");
+  say("Multímetro <b>desligado</b>. As pontas não medem. Toque em <b>V~ AC</b>, <b>V⎓ DC</b> ou <b>Continuidade</b> para ligar.");
+  return;
+ }
+ mode=m;clearProbes();
+ ["vac","vdc","cont"].forEach(k=>$("m-"+k).classList.toggle("on",k===m));
+ setReading(m==="cont"?"Circuito aberto (OL)":"- - -",names[m]);setContState(false);
+ say(m==="cont"?"Continuidade: clique num componente para testar (na vida real, placa desligada!)."
+ :"Modo <b>"+names[m]+"</b>: clique na ponta 🔴 ou ⚫ aqui em cima, depois no ponto amarelo da placa.");
+}
+function armProbe(color){
+ if(!mode){say("Escolha primeiro <b>V~ AC</b> ou <b>V⎓ DC</b> no multímetro.");return;}
+ armed=color;
+ if(placed[color])setReading("- - -","movendo ponta "+(color==="red"?"🔴":"⚫")+"…");
+ $("probeRed").classList.toggle("armed",color==="red");
+ $("probeBlack").classList.toggle("armed",color==="black");
+ say((color==="red"?"🔴 Ponta vermelha":"⚫ Ponta preta")+(placed[color]?" saiu de <b>"+placed[color].label+"</b>":"")+" na mão — clique no novo ponto amarelo. A outra ponta fica onde está.");
+}
+function drawProbe(color,pad){
+ const g=$("probes"),col=color==="red"?"#dc2626":"#111827";
+ const other=placed[color==="red"?"black":"red"];
+ const close=other&&Math.hypot(other.x-pad.x,other.y-pad.y)<90;
+ const ang=(color==="red"?-38:38)+(close?(color==="red"?-14:14):0);
+ const grp=document.createElementNS("http://www.w3.org/2000/svg","g");
+ grp.setAttribute("data-probe",color);
+ grp.setAttribute("transform","translate("+pad.x+","+pad.y+") rotate("+ang+")");
+ grp.innerHTML='<line x1="0" y1="-190" x2="0" y2="-34" stroke="'+col+'" stroke-width="10" stroke-linecap="round"/><polygon points="-13,-38 13,-38 0,0" fill="#d1d5db" stroke="'+col+'" stroke-width="4"/><circle cx="0" cy="-42" r="14" fill="'+col+'" stroke="#fff" stroke-width="4"/><circle cx="0" cy="0" r="24" fill="transparent"/>';
+ g.appendChild(grp);
+ $(color==="red"?"probeRed":"probeBlack").classList.remove("armed");
+ $(color==="red"?"probeRed":"probeBlack").classList.add("placed");
+}
+function onPad(pad){
+ if(mode==="cont"){
+  if(tomadaLigada){score-=50;setReading("⚠ OL","continuidade BLOQUEADA");say("🚨 <b>Continuidade com a placa na tomada!</b> Sem bip, taxa de R$ 50 de penalidade. Tire da tomada primeiro (cuidado: C1 pode guardar carga).");updateHud();return;}
+  if(!armed){
+   if(placed.red&&placed.black){say("As duas pontas já estão fixas na placa. Para mover uma, clique no botão <b>ponta VERMELHA</b> ou <b>ponta PRETA</b> e depois no novo ponto — a outra não anda sozinha.");return;}
+   armProbe(placed.red?"black":"red");
+  }
+  const moving=armed;
+  document.querySelectorAll('#probes [data-probe="'+moving+'"]').forEach(e=>e.remove());
+  placed[moving]=pad;drawProbe(moving,pad);armed=null;
+  if(placed.red&&placed.black){const closed=contClosed(placed.red,placed.black);const txt=closed?"0,2 Ω •)))":"Circuito aberto (OL)";setReading(txt,"continuidade");setContState(closed);say("Continuidade 🔴"+placed.red.label+" → ⚫"+placed.black.label+": <b>"+txt+"</b> ("+(closed?"apitou, caminho fechado":"sem continuidade, LED apagado")+").");measures++;}
+  else{setReading("Circuito aberto (OL)","continuidade");setContState(false);say("Ponta em <b>"+pad.label+"</b> fixa. Agora a outra ponta.");}
+  updateHud();return;
+ }
+ if(!mode){
+  say("Multímetro <b>desligado</b>: a ponta não mede aqui. Ligue <b>V~ AC</b> ou <b>V⎓ DC</b> primeiro.");
+  return;
+ }
+ if(!armed){
+  if(!placed.red){armProbe("red");}
+  else if(!placed.black){armProbe("black");}
+  else{say("As duas pontas já estão na placa. Para mover uma, clique no botão <b>ponta VERMELHA</b> ou <b>ponta PRETA</b> e depois no novo ponto.");return;}
+  if(!armed)return;
+ }
+ document.querySelectorAll('#probes [data-probe="'+armed+'"]').forEach(e=>e.remove());
+ placed[armed]=pad;
+ drawProbe(armed,pad);armed=null;
+ if(placed.red&&placed.black){doMeasure();clearInterval(window.liveTimer);window.liveTimer=setInterval(()=>{if(placed.red&&placed.black&&mode)doMeasure(true)},700);}
+ else say("Ponta em <b>"+pad.label+"</b>. Agora clique na outra ponta no multímetro.");
+}
+function doMeasure(live){
+ if(!live){measures++;score-=8;}
+ const a=placed.red,b=placed.black,p=potentials();
+ const primAC=["AC_L","AC_N","LF1_L_IN","AC_L_FUSED","AC_L_FILT","AC_N_FILT"],hotDC=["HV_DC_PLUS","GND_HOT","VCC","FB_HOT","GATE","Q1_DRAIN"],secAC=["SEC_AC"],coldDC=["V12","V5","V5SB","GND_COLD","OPTO_LED_A","OPTO_LED_K","TL_REF"];
+ const dom=id=>primAC.includes(id)?"primAC":hotDC.includes(id)?"hotDC":secAC.includes(id)?"secAC":"coldDC";
+ const da=dom(a.id),db=dom(b.id);let v=(p[a.id]||0)-(p[b.id]||0),hint="";
+ const crossIso=(["primAC","hotDC"].includes(da)!==["primAC","hotDC"].includes(db));
+ if(crossIso){v=0;hint=" ⚠ Lados isolados HOT×COLD: sem referência comum, leitura inválida.";}
+ else if((da==="primAC"&&db==="hotDC")||(da==="hotDC"&&db==="primAC")){v=mode==="vac"?98:154;hint=" ⚠ Referências mistas AC/DC — leitura pulsante/inválida.";}
+ else if(mode==="vac"&&da===db&&da!=="primAC"&&da!=="secAC"){
+  v=Math.abs(v)>1?(hasFault("C1_HIGH_ESR")?9:hasFault("C1_OPEN")?18:hasFault("COUT_HIGH_ESR")?2.4:1.8):0;
+  hint=" Ripple (ondulação residual) no barramento DC.";
+ }else if(mode==="vac"){v=Math.abs(v);}
+ if(Math.abs(v)>1)v=v*(0.99+Math.random()*0.02);
+ const unit=mode==="vac"?"V~":"V⎓",txt=v.toFixed(Math.abs(v)<20?2:0)+" "+unit;
+ setReading(txt,"🔴 "+a.label+" → ⚫ "+b.label);
+ say("Medição <b>🔴"+a.label+" → ⚫"+b.label+"</b>: <b>"+txt+"</b>."+hint);
+ updateHud();
+}
+function selectPart(id){
+ selected=id;
+ document.querySelectorAll(".comp").forEach(c=>c.classList.toggle("sel",c.dataset.id===id));
+ const part=PARTS[id];
+ if(mode==="cont"){
+  if(tomadaLigada){score-=50;setReading("⚠ OL","continuidade BLOQUEADA");say("🚨 <b>Continuidade com a placa na tomada!</b> Sem bip, penalidade R$ 50. Tire da tomada primeiro.");updateHud();return;}
+  measures++;score-=5;let r;
+  if(id==="fusivel")r=hasFault("F1_OPEN")?"OL, sem apito — fusível <b>aberto</b>!":"0,2 Ω •))) apitou — fusível bom.";
+  else if(id==="diodo")r=hasFault("D5_SHORT")?"0,01 Ω nos dois sentidos •))) — diodo em <b>curto</b>!":"0,45V num sentido, OL no outro — diodo ok.";
+  else if(id==="trafo")r=false?"Apita… para… apita ao mexer — <b>solda fria</b>!":"Continuidade firme.";
+  else if(id==="varistor")r=hasFault("RV1_SHORT")?"0,0 Ω •))) — varistor em <b>curto</b>!":"OL — varistor bom (não conduz no teste).";
+  else if(id==="partida")r=hasFault("R_START_OPEN")?"OL — resistor de partida <b>aberto</b>!":"~56k Ω — partida ok.";
+  else if(id==="ponte")r=hasFault("BR1_SHORT")?"0,0 Ω •))) — ponte em <b>curto</b>!":hasFault("BR1_OPEN_DIODE")?"Um diodo OL nos dois sentidos — <b>diodo aberto</b>.":"Queda ~0,6V nos diodos da ponte, OL no reverso.";
+  else r="Sem curto franco aqui.";
+  const closedC=r.includes("•)))")&&!r.startsWith("OL");const ctxt=closedC?"0,2 Ω •)))":"Circuito aberto (OL)";setReading(ctxt,"continuidade");setContState(closedC);if(closedC)setTimeout(()=>setContState(false),700);
+  say("Continuidade em <b>"+part.name+"</b>: <b>"+ctxt+"</b> — "+r);
+ }else{
+  say("<b>"+part.name+"</b> — "+part.info+(part.cost?" Peça nova: <b>R$ "+part.cost+"</b>.":""));
+ }
+ updateHud();
+}
+function swapPart(){
+ if(!selected)return;
+ const part=PARTS[selected];
+ if(part.cost===0){say("Isso não é peça de troca.");return;}
+ let buy=0;
+ if(estoque[selected]<=0){buy=Math.ceil(part.cost*1.5);say("📦 Sem estoque: compra rápida unitária R$ "+buy+".");}
+ if(spent+part.cost+buy>budget){say("💸 Não cabe no orçamento: restam R$ "+(budget-spent)+". Peça o <b>Reorçamento</b> ou meça melhor.");return;}
+ const before=potentials().V12;
+ const el=document.querySelector('.comp[data-id="'+selected+'"]');
+ el.classList.add("removing");say("🪛 Dessoldando <b>"+part.name+"</b>…");
+ setTimeout(()=>{
+  el.classList.remove("removing");el.classList.add("newpart");spent+=part.cost+buy;
+  if(estoque[selected]>0)estoque[selected]--;
+  const hits=activeFaults.filter(f=>f.id===selected);
+  /* cascata: trocar Q1 com curto no secundario/snubber aberto queima a peca nova */
+  if(selected==="mosfet"&&hits.length&&(hasFault("D5_SHORT")||hasFault("SNUBBER_OPEN"))){
+   score-=100;hideReturn();say("💥 <b>Cascata!</b> Q1 novo queimou: ainda há "+(hasFault("D5_SHORT")?"curto no Schottky":"snubber aberto")+". Resolva a causa raiz antes.");updateHud();return;}
+  if(selected==="fusivel"&&hits.length&&(hasFault("RV1_SHORT")||hasFault("CX2_SHORT")||hasFault("BR1_SHORT")||hasFault("Q1_SHORT_DS"))&&tomadaLigada){
+   score-=60;hideReturn();say("💥 Fusível novo abriu na hora: ainda há curto no primário. Tire da tomada e ache o curto.");updateHud();return;}
+  activeFaults=activeFaults.filter(f=>f.id!==selected);
+  fixed=activeFaults.length===0;
+  const after=potentials().V12;
+  if(hits.length&&fixed){score+=150;say("✨ Peça nova soldada: <b>"+part.name+"</b>. Era a causa! Meça <b>12V → GND-S</b> e teste em <b>Ligar "+currentEquip.name+"</b> — a devolução só aparece se ligar sem falha.");}
+  else if(hits.length){score+=60;say("✨ <b>"+part.name+"</b> trocada, mas ainda há defeito(s): saída "+after.toFixed(1)+"V. Continue medindo.");}
+  else{score-=80;say("Trocou <b>"+part.name+"</b>… <b>a medição não mudou</b> (saída "+before.toFixed(1)+"V → "+after.toFixed(1)+"V). Não era a causa raiz.");}
+  setTimeout(()=>el.classList.remove("newpart"),800);updateHud();
+ },650);
+}
+function reorcamento(){budget+=40;score-=30;say("🧾 Cliente aprovou <b>reorçamento +R$ 40</b>. Novo orçamento R$ "+budget+".");updateHud();}
+function showReturnWindow(){
+ if(!fixed||paid||!tvOn)return; /* V4: so apos Ligar e confirmar funcionando */
+ $("returnWin").classList.add("show");$("returnWin").setAttribute("aria-hidden","false");
+ $("returnTab").hidden=true;
+}
+function collapseReturn(){
+ $("returnWin").classList.remove("show");$("returnWin").setAttribute("aria-hidden","true");
+ if(fixed&&!paid)$("returnTab").hidden=false; /* X nao descarta: recolhe e deixa aba para reabrir */
+}
+function hideReturn(){
+ $("returnWin").classList.remove("show");$("returnWin").setAttribute("aria-hidden","true");
+ $("returnTab").hidden=true;
+}
+function deliverEquipment(){
+ if(!fixed||paid)return;
+ if(!tvOn){say("📺 Antes de devolver, teste em <b>Ligar TV</b> para validar o reparo.");showReturnWindow();return;}
+ paid=true;window.__returnFaultLabel=fault.label;const receita=120+level*20,lucro=receita-spent;saldo+=lucro;try{localStorage.setItem("smps_saldo",saldo);}catch(e){}
+ const bonus=Math.max(0,(budget-spent)*5);score+=bonus;
+ hideReturn();$("nextBtn").disabled=false;
+ $("tvpill").textContent="📦 Equipamento devolvido";
+ say("🎉 <b>Entrega ao cliente:</b> defeito(s) "+fault.label+". Receita R$ "+receita+", custo R$ "+spent+", <b>lucro R$ "+lucro+" somado ao saldo (R$ "+saldo+")</b>. Cliente feliz! 😄 Voltando à recepção…");
+ updateHud();
+ playReturnAnimation(fault.label,currentClient,currentEquip,()=>startAttendance(true)); /* loop: devolve -> NOVO cliente entra na recepcao -> deixa equipamento -> tela desce pra bancada */
+}
+
+/* devolucao: movimento INVERSO da abertura (bancada -> loja) */
+function playReturnAnimation(faultLabel,client,equip,done){
+ window.__returnFaultLabel=faultLabel;setScene("return");
+ const old=document.getElementById("intro");if(old)old.remove();
+ const sign=window.playerName?"🔧 ELETRÔNICA DO "+window.playerName.toUpperCase()+" 📺":"🔧 ELETRÔNICA 📺";
+ const tech=window.playerFem?"👩‍🔧":"🧑‍🔧";
+ const wrap=document.createElement("div");wrap.id="intro";
+ wrap.innerHTML='<div id="scene" class="down"><div class="shop"><div class="sign">'+sign+'</div>'
+  +'<div id="bubble"></div><div class="person" id="client" style="position:absolute">'+client.emoji
+  +'<span id="handtv" style="position:absolute;left:5%;top:17%;font-size:.42em;display:none">'+equip.icon+'</span></div>'
+  +'<div id="tvset" style="opacity:1">'+equip.icon+'</div>'
+  +'<div class="person" id="tech">'+tech+'</div><div class="counter"></div></div>'
+  +'<div class="bench"><div class="boardfake">PLACA REPARADA E TESTADA ✔</div></div></div>'
+  +'<button id="skip">Pular ▸▸</button>';
+ document.body.appendChild(wrap);
+ let finished=false;
+ function finish(){if(finished)return;finished=true;timers.forEach(clearTimeout);setScene("bench");
+  wrap.classList.add("hide");setTimeout(()=>{wrap.remove();done&&done();},650);}
+ wrap.querySelector("#skip").onclick=finish;
+ const bubble=wrap.querySelector("#bubble"),cli=wrap.querySelector("#client"),scene=wrap.querySelector("#scene");
+ const steps=[
+  [400,()=>scene.classList.remove("down")], /* camera SOBE da bancada pra loja */
+  [2800,()=>cli.classList.add("in")], /* cliente entra pra pegar */
+  [5300,()=>{bubble.textContent=tech+" "+(window.playerName?window.playerName+": ":"")+"Pronto! O defeito era: "+faultLabel+". Troquei, testei e tá funcionando!";bubble.style.opacity=1;}],
+  [8300,()=>{wrap.querySelector("#tvset").style.opacity=0;wrap.querySelector("#handtv").style.display=""; /* cliente pega o equipamento do balcao */
+   bubble.textContent="🙋 Cliente: Obrigado! "+(equip.art==="minha"?"Ela":"Ele")+" voltou a funcionar! 😄";}],
+  [10300,()=>{bubble.style.opacity=0;cli.classList.remove("in");cli.classList.add("out");}], /* sai levando */
+  [12900,finish]
+ ];
+ const timers=steps.map(([t,fn])=>setTimeout(()=>{if(!finished)fn();},t));
+}
+function toggleTV(){
+ if(tvOn){
+  tvOn=false;const p=potentials();
+  $("tvpill").textContent=tomadaLigada?"📺 TV desligada (standby 5VSB)":"🔌 Fora da tomada";
+  say("📺 <b>TV desligada.</b>"+(tomadaLigada?" Stand-by 5VSB em "+p.V5SB.toFixed(1)+"V, aguardando Ligar TV/PS_ON.":""));
+  updateHud();return;
+ }
+ if(!tomadaLigada){say("🔌 A placa está <b>fora da tomada</b>. Ligue na tomada antes de testar a TV.");return;}
+ const p=potentials();
+ if(fixed&&p.V12>=11.5){
+  tvOn=true;$("tvpill").textContent=currentEquip.icon+" "+currentEquip.name+" LIGOU! 12V/5V estáveis";
+  say(currentEquip.icon+" <b>"+currentEquip.name+" ligou!</b> 12V/5V estáveis (5VSB "+p.V5SB.toFixed(1)+"V). Confirme a devolução no <b>check ✔</b> da janelinha.");
+  showReturnWindow();
+ }else{
+  tvOn=false;$("tvpill").textContent=p.V5SB>=4.5?"📺 Não ligou (só standby)":"📺 Não ligou (sem standby)";
+  say(currentEquip.icon+" <b>"+currentEquip.name+" não ligou.</b> Saída principal "+p.V12.toFixed(1)+"V, stand-by 5VSB "+p.V5SB.toFixed(1)+"V"+(p.V5SB>=4.5?" — standby presente, falta o chaveamento principal.":" — nem o standby subiu, olhe o primário."));
+ }
+ updateHud();
+}
+function toggleTomada(){
+ if(tomadaLigada){
+  tomadaLigada=false;tvOn=false;$("tvpill").textContent="🔌 Fora da tomada";
+  say("🔌 <b>Tirada da tomada.</b> Agora pode medir continuidade (cuidado: C1 pode guardar carga).");
+  updateHud();return;
+ }
+ tomadaLigada=true;
+ const grave=hasFault("RV1_SHORT")||hasFault("CX2_SHORT")||hasFault("BR1_SHORT")||hasFault("Q1_SHORT_DS");
+ if(grave&&!hasFault("F1_SHORT")&&!hasFault("F1_OPEN")){
+  activeFaults.push(FAULTS.find(f=>f.code==="F1_OPEN"));fixed=false;score-=40;
+  $("tvpill").textContent=currentEquip.icon+" Fusível abriu ao energizar";
+  say("💥 <b>Ao ligar na tomada</b>, o curto no primário queimou o F1. Fora da tomada ele não queima — ache o curto em continuidade antes de religar.");
+  updateHud();return;
+ }
+ if(grave&&hasFault("F1_SHORT")){tomadaLigada=false;score-=120;$("tvpill").textContent="💥 Desarmou!";say("💥 <b>Curto grave com fusível soldado:</b> desarmou e danificou. Tire o curto antes de religar.");updateHud();return;}
+ const p=potentials();
+ $("tvpill").textContent=fixed?"📺 Na tomada — teste Ligar TV":"📺 Na tomada (standby/falha)";
+ say("🔌 <b>Na tomada, energizada para medir ao vivo.</b> Stand-by 5VSB "+p.V5SB.toFixed(1)+"V, saída principal "+p.V12.toFixed(1)+"V. Continuidade bloqueada assim; use <b>Ligar TV</b> para testar o aparelho.");
+ updateHud();
+}
+function newLevel(next){
+ if(next){level++;score+=200;}
+ budget=60+level*15; /* orcamento do cliente por atendimento; saldo persiste entre placas */
+ measures=0;spent=0;selected=null;mode=null;armed=null;placed={};tomadaLigada=true;tvOn=false;paid=false;hideReturn();
+ const nFaults=Math.min(4,1+Math.floor((level-1)/2));
+ const pool=[...FAULTS];activeFaults=[];
+ for(let i=0;i<nFaults;i++){const f=pool.splice(Math.floor(Math.random()*pool.length),1)[0];if(!activeFaults.some(x=>x.id===f.id))activeFaults.push(f);}
+ fault={id:activeFaults[0].id,label:activeFaults.map(f=>f.label).join(" + ")};
+ currentClient=CLIENTS[Math.floor(Math.random()*CLIENTS.length)];
+ currentEquip=EQUIPMENTS[Math.floor(Math.random()*EQUIPMENTS.length)];
+ pcbColor=["verde","azul","vermelho"][Math.floor(Math.random()*3)];
+ applyVariety();setContState(false);
+ fixed=false;
+ document.querySelectorAll(".comp").forEach(c=>c.classList.remove("sel"));
+ ["vac","vdc","cont"].forEach(k=>$("m-"+k).classList.remove("on"));
+ $("probes").innerHTML="";$("nextBtn").disabled=true;
+ $("probeRed").classList.remove("armed","placed");$("probeBlack").classList.remove("armed","placed");
+ $("tvpill").textContent=currentEquip.icon+" Na tomada (standby)";
+ setReading("- - -","escolha V~ ou V⎓, clique numa ponta e num ponto amarelo");
+ say(currentClient.emoji+" <b>Recepção → Bancada</b> (nível "+level+"): "+currentEquip.icon+" "+currentEquip.name+" sem ligar, placa "+pcbColor+", "+activeFaults.length+" defeito(s) escondido(s). Orçamento do cliente R$ "+budget+" • saldo R$ "+saldo+". Placa com stand-by <b>5VSB</b> (presente com primário energizado); 12V/5V só com chaveamento. Comece por 🔴L → ⚫N em V~.");
+ updateHud();
+}
+/* LOOP DE ATENDIMENTO: recepcao (cliente entra, deixa equipamento, sai) -> camera desce pra bancada -> conserta -> sobe -> entrega -> repete com cliente/equipamento/defeito novos */
+function startAttendance(next){
+ newLevel(next); /* sorteia cliente, equipamento, cor da placa e defeito(s) novos */
+ playReceptionAnimation(); /* NUNCA cai direto na bancada: sempre passa pela recepcao */
+}
+function playReceptionAnimation(done){
+ setScene("reception");
+ const old=document.getElementById("intro");if(old)old.remove();
+ const sign=window.playerName?"🔧 ELETRÔNICA DO "+window.playerName.toUpperCase()+" 📺":"🔧 ELETRÔNICA 📺";
+ const tech=window.playerFem?"👩‍🔧":"🧑‍🔧";
+ const client=currentClient,equip=currentEquip;
+ const wrap=document.createElement("div");wrap.id="intro";
+ wrap.innerHTML='<div id="scene"><div class="shop"><div class="sign">'+sign+'</div>'
+  +'<div id="bubble"></div><div class="person" id="client" style="position:absolute">'+client.emoji
+  +'<span id="handtv" style="position:absolute;left:5%;top:17%;font-size:.42em">'+equip.icon+'</span></div>'
+  +'<div id="tvset">'+equip.icon+'</div>'
+  +'<div class="person" id="tech">'+tech+'</div><div class="counter"></div></div>'
+  +'<div class="bench"><div class="boardfake">PLACA DA FONTE NA BANCADA<br>primário → transformador → secundário 12V</div></div></div>'
+  +'<button id="skip">Pular ▸▸</button>';
+ document.body.appendChild(wrap);
+ let finished=false;
+ function finish(){if(finished)return;finished=true;timers.forEach(clearTimeout);setScene("bench");
+  wrap.classList.add("hide");setTimeout(()=>{wrap.remove();done&&done();},650);}
+ wrap.querySelector("#skip").onclick=finish;
+ const bubble=wrap.querySelector("#bubble"),cli=wrap.querySelector("#client"),scene=wrap.querySelector("#scene");
+ const steps=[
+  [300,()=>cli.classList.add("in")], /* novo cliente entra carregando o equipamento */
+  [2700,()=>{bubble.textContent="🙋 Cliente: Moço, "+(equip.art||"meu")+" "+equip.name+" não liga mais!";bubble.style.opacity=1;}],
+  [4700,()=>{bubble.textContent=tech+" "+(window.playerName?window.playerName+": ":"")+"Deixa comigo. Vou abrir e medir a fonte.";
+   wrap.querySelector("#tvset").style.opacity=1;wrap.querySelector("#handtv").style.display="none";}], /* equipamento no balcao */
+  [6800,()=>{bubble.style.opacity=0;cli.classList.remove("in");cli.classList.add("out");}], /* cliente sai */
+  [8200,()=>scene.classList.add("down")], /* camera DESCE pra bancada */
+  [10800,finish]
+ ];
+ const timers=steps.map(([t,fn])=>setTimeout(()=>{if(!finished)fn();},t));
+}
+let introDone=false;
+function endIntro(){if(introDone)return;introDone=true;setScene("bench");const el=$("intro");if(!el)return;el.classList.add("hide");
+ setTimeout(()=>el.remove(),700);}
+window.playIntro=function(){playReceptionAnimation();}; /* abertura inicial = mesma recepcao do loop */
+renderPCB();
+(function restoreState(){
+ const st=readSavedState();
+ if(!st){window.__scene="menu";newLevel(false);score=1000;updateHud();return;}
+ window.playerName=st.playerName||"";window.playerFem=!!st.playerFem;
+ window.__scene=st.scene||(st.started?"bench":"menu");
+ window.__returnFaultLabel=st.returnFaultLabel||"";
+ if(st.boardView)window.__boardView=st.boardView;
+ level=st.level||1;score=st.score??1000;measures=st.measures||0;spent=st.spent||0;budget=st.budget||60;
+ saldo=st.saldo??saldo;tomadaLigada=st.tomadaLigada!==false;tvOn=!!st.tvOn;paid=!!st.paid;fixed=!!st.fixed;
+ selected=st.selected||null;mode=st.mode||null;armed=st.armed||null;placed=st.placed||{};
+ if(st.estoque)estoque=st.estoque;
+ currentClient=st.currentClient||currentClient;currentEquip=st.currentEquip||currentEquip;pcbColor=st.pcbColor||"verde";
+ activeFaults=st.faults.map(c=>FAULTS.find(f=>f.code===c)).filter(Boolean);
+ fault=activeFaults.length?{id:activeFaults[0].id,label:st.faultLabel||activeFaults.map(f=>f.label).join(" + ")}:{id:"",label:st.faultLabel||"reparado"};
+ applyVariety();
+ /* menu sempre pre-preenchido com nome/genero salvos */
+ const pn=$("pname");if(pn)pn.value=window.playerName;
+ document.querySelectorAll('input[name=gender]').forEach(r=>{r.checked=(r.value===(window.playerFem?"f":"m"));});
+ if(!st.started){updateHud();return;} /* ainda nao deu PLAY: fica no menu, com nome/genero */
+ window.started=true;
+ var menu=$("menu");if(menu)menu.style.display="none";
+ var h=document.querySelector(".hud h1");if(h)h.textContent=window.playerName?"🔧 Bancada do "+window.playerName:"🔧 Bancada";
+ if(selected)document.querySelectorAll(".comp").forEach(c=>c.classList.toggle("sel",c.dataset.id===selected));
+ ["vac","vdc","cont"].forEach(k=>$("m-"+k).classList.toggle("on",mode===k));
+ if(placed.red)drawProbe("red",placed.red);
+ if(placed.black)drawProbe("black",placed.black);
+ if(armed){$("probeRed").classList.toggle("armed",armed==="red");$("probeBlack").classList.toggle("armed",armed==="black");}
+ if(mode==="cont"&&placed.red&&placed.black){const led=$("contLed");if(led)led.classList.toggle("on",contClosed(placed.red,placed.black));}
+ if(placed.red&&placed.black&&mode&&mode!=="cont"){clearInterval(window.liveTimer);window.liveTimer=setInterval(()=>{if(placed.red&&placed.black&&mode)doMeasure(true)},700);}
+ $("nextBtn").disabled=!!st.nextDisabled;
+ if(st.returnShow&&fixed&&!paid&&tvOn){$("returnWin").classList.add("show");$("returnWin").setAttribute("aria-hidden","false");$("returnTab").hidden=true;}
+ else if(!st.returnTabHidden&&fixed&&!paid){$("returnTab").hidden=false;}
+ if(st.tvpill)$("tvpill").textContent=st.tvpill;
+ if(st.reading||st.modeLabel)setReading(st.reading||"- - -",st.modeLabel||"");
+ if(st.msg)say(st.msg);
+ updateHud();
+ /* volta pra MESMA cena: recepcao, devolucao ou bancada -- nunca pro menu */
+ if(window.__scene==="reception"){playReceptionAnimation();}
+ else if(window.__scene==="return"){playReturnAnimation(window.__returnFaultLabel||fault.label,currentClient,currentEquip,()=>startAttendance(true));}
+ else{window.__scene="bench";var intro=$("intro");if(intro)intro.remove();saveState(true);}
+})();
+/* ===== Zoom e arrasto SO da placa (pinca no celular, scroll no PC, arrastar no verde) ===== */
+(function(){
+ const svg=$("board"); if(!svg) return;
+ const W=1400,H=1800,RATIO=H/W;
+ let view=(window.__boardView&&window.__boardView.w)?{x:window.__boardView.x,y:window.__boardView.y,w:window.__boardView.w,h:window.__boardView.h}:{x:200,y:257,w:1000,h:1286};
+ function clampView(){
+  view.w=Math.min(W,Math.max(W/7,view.w)); /* zoom livre: placa inteira ate bem perto do pino */
+  view.h=view.w*RATIO;
+  view.x=Math.min(W-view.w,Math.max(0,view.x));
+  view.y=Math.min(H-view.h,Math.max(0,view.y));
+ }
+ function apply(){clampView();window.__boardView={x:view.x,y:view.y,w:view.w,h:view.h};svg.setAttribute("viewBox",view.x+" "+view.y+" "+view.w+" "+view.h);}
+ function toBoard(clientX,clientY){
+  const r=svg.getBoundingClientRect();
+  return {x:view.x+(clientX-r.left)/r.width*view.w, y:view.y+(clientY-r.top)/r.height*view.h, rx:(clientX-r.left)/r.width, ry:(clientY-r.top)/r.height};
+ }
+ function zoomAt(clientX,clientY,factor){
+  const p=toBoard(clientX,clientY);
+  view.w*=factor; clampView();
+  view.x=p.x-p.rx*view.w; view.y=p.y-p.ry*view.h;
+  apply();
+ }
+ svg.addEventListener("wheel",e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?0.85:1/0.85);},{passive:false});
+ svg.addEventListener("dblclick",e=>{e.preventDefault();view={x:0,y:0,w:W,h:H};apply();if(window.saveState)saveState(true);});
+
+ const pointers=new Map();
+ let drag=null,pinch=null,moved=false;
+ svg.addEventListener("pointerdown",e=>{
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===2){
+   const pts=[...pointers.values()];
+   pinch={d:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),cx:(pts[0].x+pts[1].x)/2,cy:(pts[0].y+pts[1].y)/2};
+   drag=null;moved=true;
+  }else if(pointers.size===1){
+   /* pan livre: arrastar de qualquer ponto da placa */
+   drag={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y};
+   moved=false;
+  }
+ });
+ svg.addEventListener("pointermove",e=>{
+  if(!pointers.has(e.pointerId))return;
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===2&&pinch){
+   const pts=[...pointers.values()];
+   const d=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);
+   const cx=(pts[0].x+pts[1].x)/2,cy=(pts[0].y+pts[1].y)/2;
+   if(d>0&&pinch.d>0)zoomAt(cx,cy,pinch.d/d);
+   pinch={d:d,cx:cx,cy:cy};moved=true;e.preventDefault();
+  }else if(drag){
+   const r=svg.getBoundingClientRect();
+   const dx=(e.clientX-drag.x)/r.width*view.w, dy=(e.clientY-drag.y)/r.height*view.h;
+   if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>6){moved=true;svg.classList.add("dragging");}
+   if(moved){view.x=drag.vx-dx;view.y=drag.vy-dy;apply();e.preventDefault();}
+  }
+ });
+ function endPointer(e){
+  pointers.delete(e.pointerId);
+  if(pointers.size<2)pinch=null;
+  if(pointers.size===0){drag=null;svg.classList.remove("dragging");if(window.saveState)saveState(true);
+   if(moved)setTimeout(()=>{moved=false;},50);}
+ }
+ svg.addEventListener("pointerup",endPointer);
+ svg.addEventListener("pointercancel",endPointer);
+ /* clique depois de arrastar/pincar nao seleciona peca nem poe ponta */
+ svg.addEventListener("click",e=>{if(moved){e.preventDefault();e.stopPropagation();}},true);
+ apply();
+})();
+
+</script></body></html>
